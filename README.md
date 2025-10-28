@@ -66,9 +66,6 @@ lib/
 
 This project contains 3 flavors:
 
-- development
-- staging
-- production
 
 To run the desired flavor either use the launch configuration in VSCode/Android Studio or use the following commands:
 
@@ -83,9 +80,37 @@ $ flutter run --flavor staging --target lib/main_staging.dart
 $ flutter run --flavor production --target lib/main_production.dart
 ```
 
+
+
 _\*Pokecard Dex works on iOS, Android, Web, and Windows._
 
 ---
+
+## 🖼️ Assets: icon y splash (flujo rápido)
+
+Si quieres cambiar el icono o la pantalla de splash, este repositorio incluye helpers para facilitar el flujo y evitar errores comunes:
+
+- Carpeta de imágenes: `assets/images/` — coloca aquí `icon.png` y `splash.png`.
+- Backups: el script crea backups automáticos en `assets/images/backup-<timestamp>/` antes de sobrescribir.
+- Scripts útiles (Windows PowerShell):
+    - `scripts\resize_assets.ps1`: redimensiona y centra las imágenes en los canvases recomendados. Uso ejemplo:
+
+```powershell
+.\scripts\resize_assets.ps1 -IconScalePct 58 -SplashMaxWidthPct 80 -SplashCanvasWidth 1242 -SplashCanvasHeight 2436
+```
+
+    - `scripts\update_assets.ps1`: copia tus imágenes a `assets/images`, crea backups y ejecuta las herramientas de generación.
+
+- Regenerar recursos nativos (icon + splash):
+
+```powershell
+flutter pub get
+flutter pub run flutter_launcher_icons:main
+flutter pub run flutter_native_splash:create
+```
+
+Recomendación: conserva al menos un backup y ejecuta el script de redimensionado una sola vez sobre la fuente original; si necesitas, puedo modificar el script para mantener una copia `icon.source.png` y `splash.source.png` como origen inmutable.
+
 
 ## Running Tests 🧪
 
