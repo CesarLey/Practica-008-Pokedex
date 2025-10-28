@@ -34,12 +34,13 @@ class PokemonCardRepositoryImpl implements PokemonCardRepository {
     }
 
     // Si no hay caché, hacer petición a la API
+    final queryParameters = <String, dynamic>{
+      'page': page,
+      'pageSize': pageSize,
+      'orderBy': 'name',
+    };
+
     try {
-      final queryParameters = <String, dynamic>{
-        'page': page,
-        'pageSize': pageSize,
-        'orderBy': 'name',
-      };
 
       // Construir query combinando búsqueda y filtros
       final queryParts = <String>[];
@@ -51,14 +52,22 @@ class PokemonCardRepositoryImpl implements PokemonCardRepository {
 
       // Agregar filtros de tipos si existen
       if (typeFilters != null && typeFilters.isNotEmpty) {
-        final typesQuery = typeFilters.map((t) => t.toLowerCase()).join(' OR ');
-        queryParts.add('types:($typesQuery)');
+        // Construir una query más conservadora y compatible con la API:
+        // en lugar de 'types:(Grass OR Water)' usamos
+        // 'types:Grass OR types:Water' (forma equivalente pero menos propensa a
+        // producir errores en algunos endpoints/proxies).
+        final typesQuery = typeFilters.map((t) => 'types:${t}').join(' OR ');
+        queryParts.add(typesQuery);
       }
 
       // Combinar todas las partes del query
       if (queryParts.isNotEmpty) {
         queryParameters['q'] = queryParts.join(' ');
       }
+
+      // Debug: print the final q parameter being sent so we can inspect requests in logs
+      // ignore: avoid_print
+      print('PokéTCG q=${queryParameters['q'] ?? ''} params: $queryParameters');
 
       final response = await _dio.get<Map<String, dynamic>>(
         '$_baseUrl/cards',
@@ -88,6 +97,54 @@ class PokemonCardRepositoryImpl implements PokemonCardRepository {
         throw Exception('Failed to load Pokémon cards');
       }
     } on DioException catch (e) {
+      // Log response details for debugging
+      // ignore: avoid_print
+      print('PokéTCG DioException status=${e.response?.statusCode} data=${e.response?.data} message=${e.message}');
+
+      // If server returned 504 for types:(...) query, try a conservative fallback and retry once.
+      if (e.response?.statusCode == 504 && queryParameters['q'] is String) {
+        final originalQ = queryParameters['q'] as String;
+        if (originalQ.contains('types:(') && typeFilters != null && typeFilters.isNotEmpty) {
+          final fallbackQ = typeFilters.map((t) => 'types:${t}').join(' OR ');
+          // ignore: avoid_print
+          print('PokéTCG retrying with fallback q=$fallbackQ');
+
+          queryParameters['q'] = fallbackQ;
+
+          try {
+            final retryResponse = await _dio.get<Map<String, dynamic>>(
+              '$_baseUrl/cards',
+              queryParameters: queryParameters,
+            );
+
+            if (retryResponse.statusCode == 200 && retryResponse.data != null) {
+              final results = retryResponse.data!['data'] as List;
+              final cards = results
+                  .map(
+                    (cardData) => PokemonCardModel.fromJson(
+                      cardData as Map<String, dynamic>,
+                    ).toEntity(),
+                  )
+                  .toList();
+
+              // Guardar en caché
+              await _cacheService.cacheCards(
+                page: page,
+                cards: cards,
+                searchQuery: searchQuery,
+                typeFilters: typeFilters,
+              );
+
+              return cards;
+            }
+          } on DioException catch (retryErr) {
+            // ignore: avoid_print
+            print('PokéTCG retry failed status=${retryErr.response?.statusCode} data=${retryErr.response?.data} message=${retryErr.message}');
+            // fall through to throw below
+          }
+        }
+      }
+
       throw Exception('Failed to load Pokémon cards: ${e.message}');
     }
   }
